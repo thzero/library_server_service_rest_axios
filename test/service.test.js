@@ -119,6 +119,11 @@ describe('the shared instance', () => {
 		assert.equal(service._instances.size, 2);
 	});
 
+	it('does not follow redirects, so headers are never sent to another host', async () => {
+		const { instance } = await service._create('cid', 'key', { url: 'http://x/' });
+		assert.equal(instance.defaults.maxRedirects, 0);
+	});
+
 	it('carries none of the per-call headers, so calls cannot see each other\'s tokens', async () => {
 		const a = await service._create('cid-a', 'key', { url: 'http://x/', token: 'one' });
 		const b = await service._create('cid-b', 'key', { url: 'http://x/', token: 'two' });
@@ -168,8 +173,13 @@ describe('the shared instance', () => {
 });
 
 describe('_determineResource', () => {
-	it('builds a plain http url from an address and port', async () => {
+	it('builds an https url from an address and port by default', async () => {
 		const resource = await service._determineResource('cid', { address: 'host', port: 8080 });
+		assert.equal(resource.url, 'https://host:8080');
+	});
+
+	it('uses plain http only when the resource is explicitly not secure', async () => {
+		const resource = await service._determineResource('cid', { address: 'host', port: 8080, secure: false });
 		assert.equal(resource.url, 'http://host:8080');
 	});
 
@@ -181,14 +191,14 @@ describe('_determineResource', () => {
 	it('assembles a dns name from label, namespace and local', async () => {
 		const resource = await service._determineResource('cid',
 			{ dns: { label: 'svc', namespace: 'ns', local: true }, port: 80 });
-		assert.equal(resource.url, 'http://svc.ns.local:80');
+		assert.equal(resource.url, 'https://svc.ns.local:80');
 	});
 
 	// The address assignment sits outside the `local` test despite its indentation,
 	// so a non-local dns resource still gets a joined address rather than undefined.
 	it('assembles a dns name that is not local', async () => {
 		const resource = await service._determineResource('cid', { dns: { label: 'svc', namespace: 'ns' } });
-		assert.equal(resource.url, 'http://svc.ns');
+		assert.equal(resource.url, 'https://svc.ns');
 	});
 
 	it('gives the resource an authentication object when it has none', async () => {
@@ -237,7 +247,7 @@ describe('_determineResourceFromConfig', () => {
 		};
 		const resource = await service._determineResourceFromConfig('cid',
 			{ baseUrl: 'http://x/', apiKey: 'k', discoverable: { name: 'svc' } }, 'key');
-		assert.equal(resource.url, 'http://discovered:9000');
+		assert.equal(resource.url, 'https://discovered:9000');
 		assert.equal(resource.authentication.apiKey, 'k');
 	});
 
@@ -283,7 +293,7 @@ describe('_determineResourceFromConfig', () => {
 		assert.equal(await service._determineResourceFromConfig('cid', config, 'key'), null);
 		succeed = true;
 		const resource = await service._determineResourceFromConfig('cid', config, 'key');
-		assert.equal(resource.url, 'http://up');
+		assert.equal(resource.url, 'https://up');
 		assert.equal(lookups, 2);
 		assert.equal(service._urlsFailed.has('key'), false);
 	});
@@ -320,9 +330,9 @@ describe('_determineResourceFromConfig', () => {
 		};
 		const slow = service._determineResourceFromConfig('cid', { baseUrl: 'http://x/', discoverable: { name: 'slow' } }, 'slow');
 		const fast = await service._determineResourceFromConfig('cid', { baseUrl: 'http://x/', discoverable: { name: 'fast' } }, 'fast');
-		assert.equal(fast.url, 'http://fast', 'resolved while the slow one is still in flight');
+		assert.equal(fast.url, 'https://fast', 'resolved while the slow one is still in flight');
 		release();
-		assert.equal((await slow).url, 'http://slow');
+		assert.equal((await slow).url, 'https://slow');
 	});
 
 	it('rejects a null config or key', async () => {
@@ -334,6 +344,23 @@ describe('_determineResourceFromConfig', () => {
 describe('_validate', () => {
 	it('returns the payload on 200', () => {
 		assert.deepEqual(service._validate('cid', { status: 200, data: { success: true } }), { success: true });
+	});
+
+	it('returns the payload on any 2xx', () => {
+		assert.deepEqual(service._validate('cid', { status: 201, data: { success: true, results: { id: 'x' } } }), { success: true, results: { id: 'x' } });
+	});
+
+	it('returns a plain success for a 2xx with no body', () => {
+		for (const data of [ '', null, undefined ]) {
+			const response = service._validate('cid', { status: 204, data });
+			assert.equal(response.success, true);
+			assert.equal(response.correlationId, 'cid');
+		}
+	});
+
+	it('still fails on a 3xx or 5xx', () => {
+		assert.equal(service._validate('cid', { status: 304, data: {} }).success, false);
+		assert.equal(service._validate('cid', { status: 503, data: {} }).success, false);
 	});
 
 	it('clears the user token on 401', () => {

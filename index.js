@@ -137,7 +137,7 @@ class AxiosRestCommunicationService extends RestCommunicationService {
 		this._enforceNotNull('AxiosRestCommunicationService', '_determineResource', resource, 'resource', correlationId);
 
 		let port = resource.port ? resource.port : null;
-		const secure = resource.secure ? resource.secure : false;
+		const secure = resource.secure !== false;
 
 		let address = resource.address;
 		if (resource.dns) {
@@ -232,6 +232,7 @@ class AxiosRestCommunicationService extends RestCommunicationService {
 
 		instance = axios.create({
 			baseURL: baseUrl,
+			maxRedirects: 0,
 			validateStatus: function (status) {
 				return status >= 200 && status <= 503
 			}
@@ -276,7 +277,9 @@ class AxiosRestCommunicationService extends RestCommunicationService {
 	}
 
 	_validate(correlationId, response) {
-		if (response.status === 200) {
+		if ((response.status >= 200) && (response.status < 300)) {
+			if ((response.data === undefined) || (response.data === null) || (response.data === ''))
+				return this._success(correlationId);
 			// TODO: CRC
 			// if (response.data.results && response.data.results.data) {
 			// 	const dataCheck = crc32(JSON.stringify(response.data.results)).toString(16)
