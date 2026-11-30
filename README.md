@@ -87,7 +87,11 @@ Per-backend, read through `_config.getBackend(correlationId, key)`:
 * **`discoverable`** — omit it to skip discovery entirely. With it present, discovery is used only when a `SERVICE_DISCOVERY_RESOURCES` service is registered **and** `discoverable.enabled` is not `false`.
 * **`discoverable.name`** — the name looked up in discovery. Required once discovery is active. Discovered resources are cached per key.
 
-A discovered resource's url is assembled as `http(s)://<address>[:<port>]`, where the address is the resource's `address`, or a DNS name built from `label`, `namespace` and `local`.
+A discovered resource's url is assembled as `https://<address>[:<port>]`, where the address is the resource's `address`, or a DNS name built from `label`, `namespace` and `local`. It is `http://` only when the resource's `secure` is explicitly `false`.
+
+Redirects are not followed (`maxRedirects: 0`), so the api key and bearer token are never sent on to another host. A per-call `options.maxRedirects` overrides this.
+
+Ids passed to the `*ById` methods are encoded as a single path segment, so an id cannot change the path or add a query string.
 
 ## Wiring it up
 
